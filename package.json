@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "nodemon --exec ts-node src/server.ts",
     "seed": "ts-node src/seed.ts",
+    "reproduce": "ts-node src/reproduce.ts",
     "build": "tsc",
     "start": "node dist/server.js"
   },
