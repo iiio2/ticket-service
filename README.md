@@ -1,65 +1,19 @@
-# Ticket Service - Environment Setup
+# Ticket Service Bug Analysis & Fix
 
-## Prerequisites
+## The Bug
 
-- Node.js 18+ and npm
-- Docker and Docker Compose
+A race condition in `purchaseTickets()` causes two symptoms:
 
-## Setup Instructions
+1. **Overselling** — The availability check (`SELECT`) and decrement (`UPDATE`) are separate, non-transactional queries. Concurrent requests all read the same `available` value, all pass the check, and all decrement — pushing `available` negative.
 
-### 1. Start PostgreSQL Database
+2. **Duplicate ticket numbers** — Ticket numbers are computed from the same stale snapshot (`total - available`), so concurrent requests generate identical ranges. No UNIQUE constraint existed to catch this.
 
-```bash
-docker-compose up -d
-```
+## The Fix
 
-This starts PostgreSQL on port 5433 with:
-- Database: `tickets`
-- Username: `postgres`
-- Password: `postgres`
+- Wrapped all queries in a transaction with `SELECT ... FOR UPDATE` to lock the event row and serialize concurrent access
+- Replaced N individual INSERTs with a single batch INSERT
+- Added `UNIQUE (event_id, ticket_number)` and `CHECK (available >= 0)` constraints to `init.sql`
 
-### 2. Install Dependencies
+## Reproduction
 
-```bash
-npm install
-```
-
-### 3. Initialize Database
-
-```bash
-npm run seed
-```
-
-### 4. Start Application
-
-```bash
-npm run dev
-```
-
-Server runs on http://localhost:3000
-
-## Environment Variables
-
-No additional configuration needed - uses default values:
-- Database: `localhost:5433/tickets`
-- API Server: `http://localhost:3000`
-
-## Verify Setup
-
-Test the API:
-```bash
-curl -X POST http://localhost:3000/purchase \
-  -H "Content-Type: application/json" \
-  -d '{"userId":"test","eventId":"EVENT001","quantity":8}'
-```
-
-## Troubleshooting
-
-### Database not connecting
-```bash
-docker-compose down -v
-docker-compose up -d
-```
-
-### Port conflicts
-Check ports 3000 and 5433 are available or modify in `docker-compose.yml`
+`npm run reproduce` — fires 10 concurrent requests against 32 available tickets to demonstrate both issues.
